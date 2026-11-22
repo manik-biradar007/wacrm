@@ -5,7 +5,11 @@ import {
   rateLimitResponse,
   RATE_LIMITS,
 } from "@/lib/rate-limit";
-import { searchOrders } from "@/lib/orders/search";
+import {
+  searchOrders,
+  ORDER_SEARCH_FIELDS,
+  type OrderSearchField,
+} from "@/lib/orders/search";
 
 // Backs the inbox's order-search dialog: look up a purchase in the
 // external biodata orders DB by mobile / UTR / payment id so an agent
@@ -26,7 +30,13 @@ export async function GET(request: Request) {
       return NextResponse.json({ results: [] });
     }
 
-    const results = await searchOrders(q);
+    // Optional single-column filter from the dialog's chips; anything else searches all.
+    const fieldParam = searchParams.get("field") ?? "all";
+    const field = (ORDER_SEARCH_FIELDS as readonly string[]).includes(fieldParam)
+      ? (fieldParam as OrderSearchField)
+      : "all";
+
+    const results = await searchOrders(q, field);
     return NextResponse.json({ results });
   } catch (error) {
     console.error("Error in orders search GET:", error);

@@ -149,7 +149,20 @@
     "orderSearch": {
       "title": "Order lookup",
       "description": "Search a purchase by mobile number, UTR, or payment ID, then send an instruction straight to the customer.",
-      "placeholder": "Mobile, UTR, or payment ID…",
+      "fields": {
+        "utr": "UTR",
+        "payment": "Payment ID",
+        "mobile": "Mobile",
+        "name": "Name",
+        "all": "All"
+      },
+      "placeholders": {
+        "utr": "Search by UTR…",
+        "payment": "Search by payment ID…",
+        "mobile": "Search by mobile number…",
+        "name": "Search by customer name…",
+        "all": "UTR, payment ID, mobile, or name…"
+      },
       "typeToSearch": "Type at least 3 characters to search.",
       "noResults": "No matching orders found.",
       "searchError": "Couldn't search orders.",

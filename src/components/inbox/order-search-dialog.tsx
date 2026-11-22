@@ -33,6 +33,7 @@ import {
 } from "@/lib/storage/upload-media";
 import { CHAT_MEDIA_BUCKET } from "./message-composer";
 import { getPlanExpiry, getSupportDaysLeft, isPlanExpired } from "@/lib/orders/plan";
+import type { OrderSearchField } from "@/lib/orders/search";
 import {
   OrderBiodataPreview,
   type OrderSendItem,
@@ -163,6 +164,9 @@ function SupportStatusBadge({ createdOn }: { createdOn: string }) {
 // without hammering it on every keystroke.
 const SEARCH_DEBOUNCE_MS = 300;
 
+/** Filter chips, most-used first; Alt+1…Alt+5 picks one. The dialog opens on UTR. */
+const SEARCH_FIELDS: OrderSearchField[] = ["utr", "payment", "mobile", "name", "all"];
+
 export function OrderSearchDialog({
   open,
   onOpenChange,
@@ -172,6 +176,7 @@ export function OrderSearchDialog({
   const t = useTranslations("Inbox.orderSearch");
 
   const [query, setQuery] = useState("");
+  const [field, setField] = useState<OrderSearchField>("utr");
   const [results, setResults] = useState<OrderSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
@@ -211,6 +216,7 @@ export function OrderSearchDialog({
       return;
     }
     setQuery("");
+    setField("utr");
     setResults([]);
     setSearched(false);
     setSelected(null);
@@ -237,7 +243,7 @@ export function OrderSearchDialog({
     setSearching(true);
     debounceRef.current = setTimeout(() => {
       const requestId = ++requestIdRef.current;
-      fetch(`/api/orders/search?q=${encodeURIComponent(trimmed)}`)
+      fetch(`/api/orders/search?q=${encodeURIComponent(trimmed)}&field=${field}`)
         .then((res) => res.json())
         .then((data) => {
           if (requestId !== requestIdRef.current) return;
@@ -256,7 +262,7 @@ export function OrderSearchDialog({
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [query, t]);
+  }, [query, field, t]);
 
   // Resolves the thread to send into: the conversation already open
   // behind this dialog, or — when opened from the global order search —
@@ -512,10 +518,43 @@ export function OrderSearchDialog({
             onChange={(e) => {
               setQuery(e.target.value);
               setSelected(null);
+              // A pasted payment id is unambiguous — switch the filter for it.
+              if (e.target.value.trim().toLowerCase().startsWith("pay_")) setField("payment");
             }}
-            placeholder={t("placeholder")}
+            onKeyDown={(e) => {
+              const picked = e.altKey ? SEARCH_FIELDS[Number(e.key) - 1] : undefined;
+              if (picked) {
+                e.preventDefault();
+                setField(picked);
+                setSelected(null);
+              }
+            }}
+            placeholder={t(`placeholders.${field}`)}
             className="h-10 pl-9 text-sm"
           />
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {SEARCH_FIELDS.map((f, i) => (
+            <button
+              key={f}
+              type="button"
+              title={`Alt+${i + 1}`}
+              onClick={() => {
+                setField(f);
+                setSelected(null);
+                inputRef.current?.focus();
+              }}
+              className={cn(
+                "rounded-full border px-3 py-1 text-xs transition-colors",
+                field === f
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              {t(`fields.${f}`)}
+            </button>
+          ))}
         </div>
 
         {!selected ? (
@@ -551,7 +590,11 @@ export function OrderSearchDialog({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-medium text-foreground">
-                        {r.personName || t("unnamed")}
+                        {r.personName ? (
+                          <Highlight text={r.personName} query={query.trim()} />
+                        ) : (
+                          t("unnamed")
+                        )}
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                         <SupportStatusBadge createdOn={r.createdOn} />
