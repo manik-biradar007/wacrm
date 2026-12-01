@@ -23,7 +23,8 @@ export type OrderLookupResult =
   | { status: "expired"; paymentId: string };
 
 /**
- * Looks up the most recent order for a mobile number. Any DB/config
+ * Looks up the most recent order for a mobile number, skipping
+ * "beautify" add-on purchases. Any DB/config
  * error is treated as "not_found" — the flow falls through to the
  * handoff branch rather than crashing the run.
  */
@@ -39,6 +40,9 @@ export async function lookupOrderByMobile(
         `SELECT transaction_id, created_on
          FROM api.biodata_purchases
          WHERE right(regexp_replace(mobile, '\\D', '', 'g'), 10) = $1
+           -- "Beautify" is a paid add-on, not a biodata order: a customer
+           -- who bought it after their plan must still get that plan.
+           AND (type IS NULL OR type NOT ILIKE '%beautify%')
          ORDER BY created_on DESC
          LIMIT 1`,
         [key],
