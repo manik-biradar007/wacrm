@@ -77,12 +77,7 @@ interface WhatsAppWebhookEntry {
         wa_id: string
       }>
       messages?: WhatsAppMessage[]
-      statuses?: Array<{
-        id: string
-        status: string
-        timestamp: string
-        recipient_id: string
-      }>
+      statuses?: Array<WhatsAppStatus>
     }
     field: string
   }>
@@ -337,20 +332,38 @@ function isValidStatusTransition(current: string, incoming: string): boolean {
   return ii > ci
 }
 
-async function handleStatusUpdate(status: {
+interface WhatsAppStatus {
   id: string
   status: string
   timestamp: string
   recipient_id: string
-}) {
+  /** Present on `failed` statuses. */
+  errors?: Array<{
+    code?: number
+    title?: string
+    message?: string
+    error_data?: { details?: string }
+  }>
+}
+
+async function handleStatusUpdate(status: WhatsAppStatus) {
   // 1) Mirror onto messages (legacy behavior) — Meta's status values
   //    already match the CHECK constraint on messages.status. No
   //    `.select()`: message_id is NOT unique (migration 009 — Meta ids
   //    repeat across numbers), so this updates 0..N rows and must not
   //    assume a single row.
+  const msgUpdate: Record<string, unknown> = { status: status.status }
+  if (status.status === 'failed') {
+    // Keep Meta's reason (migration 042) so the inbox can show why.
+    const err = status.errors?.[0]
+    msgUpdate.error_code = err?.code ?? null
+    msgUpdate.error_message =
+      err?.error_data?.details || err?.message || err?.title || null
+    console.error('WhatsApp message failed:', status.id, JSON.stringify(status.errors))
+  }
   const { error: msgErr } = await supabaseAdmin()
     .from('messages')
-    .update({ status: status.status })
+    .update(msgUpdate)
     .eq('message_id', status.id)
 
   if (msgErr) {

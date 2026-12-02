@@ -241,6 +241,8 @@ export async function engineSendMedia(
     sender_type: 'bot',
     content_type: args.kind,
     content_text: args.caption ?? null,
+    // Same public URL Meta fetched, so the inbox can show the preview.
+    media_url: args.link,
     message_id: waMessageId,
     status: 'sent',
   })

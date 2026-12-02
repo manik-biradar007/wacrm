@@ -40,7 +40,18 @@ interface MessageBubbleProps {
   onOpenMedia?: (messageId: string) => void;
 }
 
-function StatusIcon({ status }: { status: Message["status"] }) {
+function StatusIcon({ message }: { message: Message }) {
+  const { status } = message;
+  if (status === "failed") {
+    const reason = [message.error_code, message.error_message]
+      .filter((v) => v != null && v !== "")
+      .join(": ");
+    return (
+      <span title={reason || undefined} aria-label={reason || "failed"}>
+        <XCircle className="h-3 w-3 text-red-400" />
+      </span>
+    );
+  }
   switch (status) {
     case "sending":
       return <Clock className="h-3 w-3 text-muted-foreground" />;
@@ -50,8 +61,6 @@ function StatusIcon({ status }: { status: Message["status"] }) {
       return <CheckCheck className="h-3 w-3 text-muted-foreground" />;
     case "read":
       return <CheckCheck className="h-3 w-3 text-blue-400" />;
-    case "failed":
-      return <XCircle className="h-3 w-3 text-red-400" />;
     default:
       return null;
   }
@@ -261,7 +270,7 @@ export function MessageBubble({
           >
             {time}
           </span>
-          {isAgent && <StatusIcon status={message.status} />}
+          {isAgent && <StatusIcon message={message} />}
         </div>
       </div>
       {reactions && reactions.length > 0 && onToggleReaction && (

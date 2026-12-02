@@ -237,6 +237,8 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
     content_type,
     content_text,
     template_name,
+    // Same public URL Meta fetched, so the inbox can show the preview.
+    media_url: input.kind === 'media' ? input.mediaUrl : null,
     message_id: waMessageId,
     status: 'sent',
   })

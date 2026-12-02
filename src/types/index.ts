@@ -229,6 +229,9 @@ export interface Message {
   template_name?: string;
   message_id?: string;
   status: MessageStatus;
+  /** Meta's error code / reason when `status === 'failed'`. Migration 042. */
+  error_code?: number | null;
+  error_message?: string | null;
   created_at: string;
   reply_to_message_id?: string;
   /**
