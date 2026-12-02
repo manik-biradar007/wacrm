@@ -35,20 +35,18 @@ import { CHAT_MEDIA_BUCKET } from "./message-composer";
 import { getPlanExpiry, getSupportDaysLeft, isPlanExpired } from "@/lib/orders/plan";
 import type { OrderSearchField } from "@/lib/orders/search";
 import {
+  ORDER_FOUND_TEMPLATE_IMAGE_BUCKET,
+  ORDER_FOUND_TEMPLATE_IMAGE_PATH,
+} from "@/lib/storage/protected-media";
+import {
   OrderBiodataPreview,
   type OrderSendItem,
   type StagedKind,
 } from "./order-biodata-preview";
 
-/** Storage path (inside the `flow-media` bucket) of the support-page screenshot.
- *  The file must be uploaded here as `support-page-guide.jpg` after the
- *  move to the new Supabase project; the old project's copy is gone. */
-export const ORDER_FOUND_TEMPLATE_IMAGE_PATH =
-  "account-4167268b-0207-4912-87ac-23c9cf476371/support-page-guide.jpg";
-
 /** Same support-page screenshot the "Biodata Support Bot" flow attaches
  *  on its own order-found step, so agents send the identical template. */
-export const ORDER_FOUND_TEMPLATE_IMAGE_URL = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/flow-media/${ORDER_FOUND_TEMPLATE_IMAGE_PATH}`;
+export const ORDER_FOUND_TEMPLATE_IMAGE_URL = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/${ORDER_FOUND_TEMPLATE_IMAGE_BUCKET}/${ORDER_FOUND_TEMPLATE_IMAGE_PATH}`;
 
 export const ORDER_FOUND_VIDEO_URL = "https://youtu.be/UhKTD_0DcNM";
 
