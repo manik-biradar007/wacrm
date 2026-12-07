@@ -40,6 +40,7 @@ import {
   invalidateWhatsappConfigCache,
 } from '@/lib/whatsapp/config-cache';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { closeConversationOnAgentReply } from '@/lib/conversations/close-on-reply';
 import {
   sanitizePhoneForMeta,
   isValidE164,
@@ -490,6 +491,11 @@ export async function sendMessageToConversation(
       updated_at: new Date().toISOString(),
     })
     .eq('id', conversationId);
+
+  // An agent reply means the customer is no longer waiting on us: close
+  // the thread (open/pending → closed). A new customer message re-opens it.
+  // Bot / flow / AI sends don't come through here, so they never close.
+  await closeConversationOnAgentReply(db, conversationId);
 
   // Pause any active Flow run for this contact — the agent stepping in
   // is the strongest "yield, human is here" signal. Best-effort.
