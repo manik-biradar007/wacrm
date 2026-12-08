@@ -134,6 +134,34 @@ describe("renderOnVps", () => {
     expect(out.bytes.length).toBe(3);
   });
 
+  it("does not send a device-path photo and reports it as missing", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => renderReply({ hadPhoto: false }));
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await renderOnVps(
+      purchase({ profilePicture: "/data/user/0/com.ereader.biodatamaker/cache/p.jpg" }),
+      "pdf",
+    );
+    const sent = JSON.parse(String(fetchMock.mock.calls[0][1]!.body));
+    expect(sent.biodataInfo.profilePicture).toBeUndefined();
+    expect(sent.photoBase64).toBeUndefined();
+    expect(out.photoMissing).toBe(true);
+  });
+
+  it("reports photoMissing when a web photo cannot be fetched either", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      String(input).endsWith("/render-biodata") ? renderReply({ hadPhoto: false }) : new Response("nope", { status: 404 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await renderOnVps(purchase({ profilePicture: "https://photos.example.com/a.jpg" }), "pdf");
+    expect(out.photoMissing).toBe(true);
+  });
+
+  it("reports photoMissing=false when the photo was drawn", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => renderReply({ hadPhoto: true })));
+    const out = await renderOnVps(purchase({ profilePicture: "https://photos.example.com/a.jpg" }), "pdf");
+    expect(out.photoMissing).toBe(false);
+  });
+
   it("surfaces the renderer's refusal as RenderUnavailableError with its status", async () => {
     vi.stubGlobal(
       "fetch",

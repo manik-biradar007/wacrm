@@ -198,6 +198,7 @@
       "sendError": "Couldn't send the message.",
       "preview": {
         "title": "Biodata preview",
+        "photoMissing": "This customer's photo couldn't be loaded, so the file has no photo.",
         "loading": "Loading biodata…",
         "missing": "No biodata saved for this payment.",
         "error": "Couldn't load the biodata.",

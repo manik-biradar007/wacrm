@@ -255,7 +255,7 @@ async function fetchPhotoBase64(url: string): Promise<string | null> {
 export async function renderOnVps(
   purchase: PurchaseBiodata,
   format: RenderFormat,
-): Promise<{ bytes: Uint8Array; contentType: string }> {
+): Promise<{ bytes: Uint8Array; contentType: string; photoMissing: boolean }> {
   const cfg = renderConfig();
   if (!cfg) throw new RenderUnavailableError("renderer not configured");
 
@@ -267,11 +267,20 @@ export async function renderOnVps(
     outputs: [format === "image" ? "jpg" : "pdf"],
   };
 
+  // Photos the server cannot reach are not sent (the VPS would silently draw
+  // the page without one). A device path such as /data/user/... from the
+  // mobile app is one of these.
+  let photoMissing = false;
+
   if (photo.startsWith("data:")) {
     // Sent once, as photoBase64 — not twice inside biodataInfo as well.
     delete info.profilePicture;
     const b64 = photo.slice(photo.indexOf(",") + 1);
     if (b64.length > 0 && b64.length <= RENDER_PHOTO_MAX_BASE64_CHARS) request.photoBase64 = b64;
+    else photoMissing = true;
+  } else if (photo && !/^https?:\/\//.test(photo)) {
+    delete info.profilePicture;
+    photoMissing = true;
   }
 
   let data = await callRenderer(cfg, request);
@@ -279,6 +288,7 @@ export async function renderOnVps(
   if (/^https?:\/\//.test(photo) && data.hadPhoto === false) {
     const b64 = await fetchPhotoBase64(photo);
     if (b64) data = await callRenderer(cfg, { ...request, photoBase64: b64 });
+    else photoMissing = true;
   }
 
   const b64 = format === "image" ? data.jpg : data.pdf;
@@ -286,6 +296,7 @@ export async function renderOnVps(
   return {
     bytes: base64ToBytes(b64),
     contentType: format === "image" ? "image/jpeg" : "application/pdf",
+    photoMissing: photoMissing || (photo !== "" && data.hadPhoto === false),
   };
 }
 

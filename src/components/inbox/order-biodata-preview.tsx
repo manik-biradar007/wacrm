@@ -217,6 +217,9 @@ export function OrderBiodataPreview({ paymentId, planType, expired, onSend }: Or
         if (!res.ok) return null;
         const blob = await res.blob();
         if (blob.size === 0) return null;
+        if (res.headers.get("X-Biodata-Photo-Missing") === "1") {
+          toast.warning(t("photoMissing"));
+        }
         return format === "image"
           ? new File([blob], `biodata-${paymentId}.jpg`, { type: "image/jpeg" })
           : new File([blob], `biodata-${paymentId}.pdf`, { type: "application/pdf" });

@@ -71,6 +71,9 @@ export async function POST(request: Request) {
           "Content-Type": file.contentType,
           "Content-Disposition": `attachment; filename="biodata-${paymentId}.${ext}"`,
           "Cache-Control": "no-store",
+          // Lets the preview warn the agent before a photo-less file is sent.
+          "X-Biodata-Photo-Missing": file.photoMissing ? "1" : "0",
+          "Access-Control-Expose-Headers": "X-Biodata-Photo-Missing",
         },
       });
     } catch (err) {
