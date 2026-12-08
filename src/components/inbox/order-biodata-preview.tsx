@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import {
   renderBiodataPage,
   loadRenderImages,
+  loadRenderFonts,
   pageCount,
   DEFAULT_GOD_ICON,
   DESIGN_HEIGHT,
@@ -49,10 +50,10 @@ interface OrderBiodataPreviewProps {
 
 /** On-screen preview resolution (2× the 794px design width). */
 const PREVIEW_SCALE = 2;
-/** Export resolution for image/PDF downloads (3× — matches the reference's high-res render). */
+/** Export resolution for image/PDF files: 2382×3369, the same as the reference's high-res render. */
 const EXPORT_SCALE = 3;
-/** JPEG quality for image/PDF output. */
-const JPEG_QUALITY = 0.92;
+/** JPEG quality, the same the reference uses. */
+const JPEG_QUALITY = 0.95;
 /** WhatsApp caps image messages at 5 MB; a 2-page image attach is not a single file. */
 const IMAGE_ATTACH_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -148,8 +149,15 @@ export function OrderBiodataPreview({ paymentId, planType, expired, onSend }: Or
           : info.profilePicture.startsWith("data:")
             ? info.profilePicture
             : `/api/orders/biodata/photo?paymentId=${encodeURIComponent(paymentId)}`;
-        const images = await loadRenderImages(info, template.bgImage, photoSrc);
+        // Fonts first: canvas text drawn before Google Sans arrives uses a
+        // fallback font with different widths, which shifts wrapping and spacing.
+        const [images] = await Promise.all([
+          loadRenderImages(info, template.bgImage, photoSrc),
+          loadRenderFonts(info),
+        ]);
         if (cancelled) return;
+        // The photo couldn't be loaded, so the preview (and the file) has none.
+        if (info.profilePicture && !images.profile) toast.warning(t("photoMissing"));
         setState({ status: "ready", info, template, mode, images });
       } catch {
         if (!cancelled) setState({ status: "error" });
@@ -159,6 +167,8 @@ export function OrderBiodataPreview({ paymentId, planType, expired, onSend }: Or
     return () => {
       cancelled = true;
     };
+  // `t` is stable per locale; the load runs once per order, so it is not a dependency.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paymentId]);
 
   // Paint the on-screen preview once the biodata is loaded.
@@ -200,46 +210,15 @@ export function OrderBiodataPreview({ paymentId, planType, expired, onSend }: Or
   );
 
   /**
-   * Asks the server (VPS renderer) for the finished image/PDF. Returns null
-   * when the browser should draw it instead: renderer not set up, 2-page
-   * biodata, or the VPS failed. The agent never gets a missing file because
-   * the server was down.
+   * Produces the file(s) for one format. Image and PDF are drawn by the same
+   * renderer as the on-screen preview, so what is downloaded or sent is
+   * exactly what the agent sees. Image is one JPEG per page; PDF and Word are
+   * one file.
    */
-  const fetchServerFile = useCallback(
-    async (format: "image" | "pdf"): Promise<File | null> => {
-      if (state.status !== "ready" || state.mode === "2page") return null;
-      try {
-        const res = await fetch("/api/orders/biodata/render", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ paymentId, format }),
-        });
-        if (!res.ok) return null;
-        const blob = await res.blob();
-        if (blob.size === 0) return null;
-        if (res.headers.get("X-Biodata-Photo-Missing") === "1") {
-          toast.warning(t("photoMissing"));
-        }
-        return format === "image"
-          ? new File([blob], `biodata-${paymentId}.jpg`, { type: "image/jpeg" })
-          : new File([blob], `biodata-${paymentId}.pdf`, { type: "application/pdf" });
-      } catch {
-        return null;
-      }
-    },
-    [state, paymentId],
-  );
-
-  /** Produces the file(s) for one format. Image is one JPEG per page; PDF and Word are one file. */
   const buildFiles = useCallback(
     async (format: OrderBiodataFormat): Promise<File[]> => {
       if (state.status !== "ready") throw new Error("Biodata not loaded.");
       const pages = pageCount(state.mode);
-
-      if (format === "image" || format === "pdf") {
-        const serverFile = await fetchServerFile(format);
-        if (serverFile) return [serverFile];
-      }
 
       if (format === "image") {
         const files: File[] = [];
@@ -284,7 +263,7 @@ export function OrderBiodataPreview({ paymentId, planType, expired, onSend }: Or
         }),
       ];
     },
-    [state, paymentId, renderExportPage, fetchServerFile],
+    [state, paymentId, renderExportPage],
   );
 
   const getFiles = useCallback(

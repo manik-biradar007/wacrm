@@ -1,4 +1,6 @@
 // Template configuration for biodata preview
+import type { RibbonStyle } from "./ribbon";
+
 export interface TemplatePadding {
     top: number;
     right: number;
@@ -35,6 +37,8 @@ export interface Template {
     bg?: string;
     /** Horizontal nudge of the centred header, in design px. */
     headerOffsetX?: number;
+    /** Section header ribbon shape. Optional: defaults by template family (see getRibbonStyle). */
+    ribbonStyle?: RibbonStyle;
 }
 
 export interface Templates {
@@ -134,7 +138,7 @@ export const templates: Templates = {
             "bottom": 55,
             "left": 75
         },
-        "headerBottomSpacing": 3.5,
+        "headerBottomSpacing": 5,
         "titleColor": "#fffa75",
         "sectionColor": "#b6142a",
         "labelColor": "#7a0a1a",
@@ -162,7 +166,7 @@ export const templates: Templates = {
             "bottom": 50,
             "left": 80
         },
-        "headerBottomSpacing": 2,
+        "headerBottomSpacing": 3,
         "titleColor": "#7b1113",
         "sectionColor": "#7b1113",
         "labelColor": "#540608",

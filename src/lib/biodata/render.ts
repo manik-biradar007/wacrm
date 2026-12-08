@@ -11,6 +11,7 @@
  */
 
 import type { Template } from "./templates";
+import { drawSectionRibbon, getRibbonStyle } from "./ribbon";
 
 export interface BiodataField {
   id: string;
@@ -59,6 +60,64 @@ export interface RenderOptions {
 }
 
 const FONT_FAMILY = "'Google Sans', sans-serif";
+
+const GOOGLE_SANS_CSS =
+  "https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap";
+
+let googleSansStylesheet: Promise<void> | null = null;
+
+/**
+ * Adds the Google Sans stylesheet once (the same one the reference page
+ * loads) and resolves when it has loaded. Until then the browser knows no
+ * Google Sans faces, so asking for the font would return at once.
+ */
+function ensureGoogleSansStylesheet(): Promise<void> {
+  if (googleSansStylesheet) return googleSansStylesheet;
+  googleSansStylesheet = new Promise<void>((resolve) => {
+    const existing = document.querySelector<HTMLLinkElement>(`link[href="${GOOGLE_SANS_CSS}"]`);
+    if (existing?.sheet) return resolve();
+    const link = existing ?? document.createElement("link");
+    link.addEventListener("load", () => resolve(), { once: true });
+    link.addEventListener("error", () => resolve(), { once: true });
+    if (!existing) {
+      link.rel = "stylesheet";
+      link.href = GOOGLE_SANS_CSS;
+      document.head.appendChild(link);
+    }
+  });
+  return googleSansStylesheet;
+}
+
+/** Every piece of text a biodata page draws, so the right font subsets get fetched. */
+function collectText(info: BiodataInfo): string {
+  const parts: string[] = [info.biodataTitle ?? "", info.godName ?? ""];
+  for (const section of Object.values(info.fields ?? {})) {
+    parts.push(section?.title ?? "");
+    for (const f of section?.fields ?? []) parts.push(f.label ?? "");
+  }
+  for (const v of Object.values(info.formData ?? {})) parts.push(String(v ?? ""));
+  return parts.join(" ");
+}
+
+/**
+ * Waits until Google Sans is ready for every weight and script this biodata
+ * uses. Canvas text drawn before the font arrives silently uses a fallback
+ * font with different widths, which shifts wrapping and spacing - so the
+ * preview, the downloaded file and the sent file must all wait for this.
+ * Never rejects: after a timeout we draw with whatever is available.
+ */
+export async function loadRenderFonts(info: BiodataInfo): Promise<void> {
+  if (typeof document === "undefined" || !document.fonts) return;
+  const text = collectText(info);
+  const settle = ensureGoogleSansStylesheet()
+    .then(() =>
+      Promise.all(
+        ["400", "500", "bold"].map((w) => document.fonts.load(`${w} 20px ${FONT_FAMILY}`, text).catch(() => [])),
+      ),
+    )
+    .then(() => document.fonts.ready);
+  await Promise.race([settle, new Promise((r) => setTimeout(r, 8000))]);
+}
 
 /** Load an image; resolves undefined instead of rejecting so one bad asset never blocks a render. */
 export function loadImage(src: string, crossOrigin = false): Promise<HTMLImageElement | undefined> {
@@ -144,6 +203,8 @@ interface DrawEnv {
   page: 1 | 2;
   images: RenderImages;
   scale: number;
+  /** True during the layout dry run: nothing is painted, ribbons only report their height. */
+  measuring?: boolean;
 }
 
 function calculateContentScale(
@@ -170,7 +231,7 @@ function calculateContentScale(
   for (const section of activeSections) {
     if (!section || !section.fields) continue;
     for (const field of section.fields) {
-      const value = formData[field.id];
+      const value = cleanValue(formData[field.id]);
       const isFieldVisible = field.visible !== false;
       if (value && isFieldVisible) {
         totalFields++;
@@ -220,6 +281,11 @@ function calculateContentScale(
   return Math.max(0.65, 1 - fieldScale - contentScale - paddingBottomScale - longFieldScale);
 }
 
+/** Field value without spaces/blank lines at the start and end. */
+function cleanValue(value: unknown): string {
+  return String(value ?? "").trim();
+}
+
 /** Word-wrap `text` into `maxWidth`, honouring explicit newlines. Returns the next free y. */
 function drawText(
   ctx: CanvasRenderingContext2D,
@@ -232,6 +298,24 @@ function drawText(
   // Wrap 2% early so measurement-vs-rendering rounding wraps cleanly.
   const wrapAt = maxWidth * 0.98;
   let currentY = y;
+  // Some iOS WebKit builds draw textAlign="center" text starting AT x instead
+  // of centred on it (seen with header lines like "॥ … ॥"). For centred lines
+  // that fit, centre manually from our own measurement. Left-aligned text and
+  // over-wide lines keep the original behaviour.
+  const put = (str: string) => {
+    if (ctx.textAlign === "center") {
+      const w = ctx.measureText(str).width;
+      if (w <= maxWidth) {
+        ctx.textAlign = "left";
+        ctx.fillText(str, x - w / 2, currentY);
+        ctx.textAlign = "center";
+        return;
+      }
+    }
+    ctx.fillText(str, x, currentY, maxWidth);
+  };
+  // Explicit newlines (multi-line entries) are hard breaks; word-wrap only
+  // applies within each line.
   String(text)
     .split("\n")
     .forEach((segment, lineIdx) => {
@@ -245,12 +329,12 @@ function drawText(
 
         if (testWidth > wrapAt) {
           if (line.trim()) {
-            ctx.fillText(line.trim(), x, currentY, maxWidth);
+            put(line.trim());
             currentY += lineHeight;
             line = word + " ";
           } else {
             // A single word wider than the column: draw it squeezed to fit.
-            ctx.fillText(word, x, currentY, maxWidth);
+            put(word);
             currentY += lineHeight;
             line = "";
           }
@@ -258,7 +342,7 @@ function drawText(
           line = testLine;
         }
       }
-      if (line.trim()) ctx.fillText(line.trim(), x, currentY, maxWidth);
+      if (line.trim()) put(line.trim());
     });
   return currentY + lineHeight;
 }
@@ -291,10 +375,11 @@ function measureContentHeight(
     target[m] = noop;
   }
   try {
-    return drawContent(ctx, env, contentScale);
+    return drawContent(ctx, { ...env, measuring: true }, contentScale);
   } finally {
     for (const m of mocked) {
-      target[m] = originals[m];
+      // The originals live on the prototype; drop the own-property override.
+      delete target[m];
     }
   }
 }
@@ -304,10 +389,6 @@ function drawContent(ctx: CanvasRenderingContext2D, env: DrawEnv, forcedContentS
   const { info, template, mode, page, images, scale } = env;
   const { biodataTitle, godName, fields, formData } = info;
   const contentScale = forcedContentScale;
-
-  const LABEL_WIDTH = 170 * scale;
-  const VALUE_OFFSET = 170 * scale;
-  const LABEL_SAFE_WIDTH = LABEL_WIDTH - 12 * scale;
 
   const TITLE_FONT_SIZE = 24 * scale * Math.max(contentScale, 0.85);
   const SECTION_FONT_SIZE = 22 * scale * Math.max(contentScale, 0.85);
@@ -355,6 +436,7 @@ function drawContent(ctx: CanvasRenderingContext2D, env: DrawEnv, forcedContentS
   ctx.textBaseline = "top";
 
   if (!isPage2) {
+    // Page 1 (or 1-page mode): god icon, title and the auspicious line.
     if (godImg) {
       ctx.drawImage(godImg, headerCenterX - godSize / 2, yPos, godSize, godSize);
       yPos += godSize + headerGap;
@@ -368,33 +450,9 @@ function drawContent(ctx: CanvasRenderingContext2D, env: DrawEnv, forcedContentS
     ctx.textBaseline = "alphabetic";
     yPos += HEADER_BOTTOM_SPACING;
     contentStartY = yPos;
-
-    // Profile photo: page 1 (or 1-page mode) only.
-    const profileImg = images.profile;
-    if (profileImg) {
-      const photoHeight = actualPhotoWidth * 1.25;
-      const x = (DESIGN_WIDTH - template.padding.right - template.photoPos.x - actualPhotoWidth) * scale;
-      const y = contentStartY + template.photoPos.y * scale;
-      const width = actualPhotoWidth * scale;
-      const height = photoHeight * scale;
-      const border = template.photoBorder;
-      const radius = border.radius * scale;
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(x, y, width, height, radius);
-      ctx.clip();
-      ctx.drawImage(profileImg, x, y, width, height);
-      ctx.restore();
-
-      ctx.strokeStyle = border.color;
-      ctx.lineWidth = border.width * scale;
-      ctx.beginPath();
-      ctx.roundRect(x, y, width, height, radius);
-      ctx.stroke();
-    }
   } else {
-    // Page 2: no photo, no title — just the auspicious line, centred in the header band.
+    // Page 2: no photo, no title — just the auspicious line, centred in the
+    // header band, keeping the same content top margin as page 1.
     const auspiciousText = godName || "॥ श्री गणेशाय नमः ॥";
     const headerAvailableSpace = expectedContentStartY - HEADER_BOTTOM_SPACING - headerTopY;
     const auspiciousY = headerTopY + Math.max(0, (headerAvailableSpace - TITLE_FONT_SIZE) / 2);
@@ -411,31 +469,123 @@ function drawContent(ctx: CanvasRenderingContext2D, env: DrawEnv, forcedContentS
     sectionOrder = page === 1 ? ["personal_details"] : ["family_details", "contact_details"];
   }
 
+  // Label column fits the widest label on this page (max 170px), so values
+  // get the spare room and the text can be drawn larger.
+  ctx.font = `500 ${FIELD_FONT_SIZE}px ${FONT_FAMILY}`;
+  let widestLabel = 0;
+  for (const key of sectionOrder) {
+    for (const f of fields[key]?.fields || []) {
+      if (!cleanValue(formData[f.id]) || f.visible === false) continue;
+      widestLabel = Math.max(widestLabel, ctx.measureText((f.label || "").trim()).width);
+    }
+  }
+  const VALUE_OFFSET = Math.min(170 * scale, widestLabel + 24 * scale);
+  const LABEL_SAFE_WIDTH = VALUE_OFFSET - 12 * scale;
+
   const profileImg = !isPage2 ? images.profile : undefined;
   const actualPhotoHeight = actualPhotoWidth * 1.25;
-  const photoBottom = contentStartY + (template.photoPos.y + actualPhotoHeight) * scale;
   const photoStartX = (DESIGN_WIDTH - template.padding.right - template.photoPos.x - actualPhotoWidth) * scale;
+  const ribbonMode = info.sectionHeaderStyle === "ribbon";
+  let photoBottom = contentStartY + (template.photoPos.y + actualPhotoHeight) * scale;
+  let photoDrawn = false;
+
+  // Profile picture (page 1 / 1-page only). In ribbon mode it is drawn after
+  // the first ribbon, so that ribbon can span the full width.
+  function drawPhoto(top: number) {
+    if (!profileImg || photoDrawn) return;
+    photoDrawn = true;
+    const y = top + template.photoPos.y * scale;
+    const width = actualPhotoWidth * scale;
+    const height = actualPhotoHeight * scale;
+    const border = template.photoBorder;
+    const radius = border.radius * scale;
+    photoBottom = y + height;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(photoStartX, y, width, height, radius);
+    ctx.clip();
+    ctx.drawImage(profileImg, photoStartX, y, width, height);
+    ctx.restore();
+
+    ctx.strokeStyle = border.color;
+    ctx.lineWidth = border.width * scale;
+    ctx.beginPath();
+    ctx.roundRect(photoStartX, y, width, height, radius);
+    ctx.stroke();
+  }
+  if (!ribbonMode) drawPhoto(contentStartY);
+
+  // In ribbon mode the first ribbon shows the person's name instead of the
+  // "personal details" label (and the name row is then skipped).
+  const nameField = fields.personal_details?.fields.find((f) => f.id === "name" && f.visible !== false);
+  const ribbonName = ribbonMode && !isPage2 && nameField ? String(formData.name || "").trim() : "";
+  const ribbonTitle = (key: string) =>
+    key === "personal_details" && ribbonName ? ribbonName : fields[key]?.title || "";
+
+  // One shared ribbon size: wide enough for the longest heading. Ribbons
+  // shrink with heavy content but never grow past their normal size.
+  const RIBBON_MAX_FONT_SIZE = 22 * scale;
+  const RIBBON_FONT_SIZE = Math.min(SECTION_FONT_SIZE, RIBBON_MAX_FONT_SIZE) * 1.05;
+  ctx.font = `bold ${RIBBON_FONT_SIZE}px ${FONT_FAMILY}`;
+  const ribbonTextWidth = Math.max(
+    ...["personal_details", "family_details", "contact_details"].map(
+      (k) => ctx.measureText(ribbonTitle(k)).width,
+    ),
+  );
 
   sectionOrder.forEach((sectionKey) => {
     if (!fields[sectionKey]) return;
     const section = fields[sectionKey];
 
     const visibleFields = section.fields.filter((field) => {
-      const value = formData[field.id];
+      const value = cleanValue(formData[field.id]);
       return value && field.visible !== false;
     });
     if (visibleFields.length === 0) return;
 
-    ctx.fillStyle = template.sectionColor;
-    ctx.font = `bold ${SECTION_FONT_SIZE}px ${FONT_FAMILY}`;
+    if (ribbonMode) {
+      // Ribbons are centred across the full width. A heading never sits beside
+      // the photo: the photo starts below the first ribbon, and a later
+      // heading that would still be beside it moves below it.
+      let top = yPos - SECTION_FONT_SIZE * 0.85;
+      if (photoDrawn && top < photoBottom) {
+        top = photoBottom + SECTION_BOTTOM_SPACING;
+      }
+      // The name ribbon is a little larger than the other headings.
+      const size = sectionKey === "personal_details" && ribbonName ? 1.2 : 1;
+      const bottom = drawSectionRibbon(ctx, getRibbonStyle(template.id, template.ribbonStyle), {
+        title: ribbonTitle(sectionKey),
+        // Same centre as the god image and title above; ornaments get equal
+        // room on both sides, kept inside the content area.
+        centerX: headerCenterX,
+        top,
+        maxWidth: 2 * Math.min(headerCenterX - leftMargin, leftMargin + contentWidth - headerCenterX),
+        textWidth: ribbonTextWidth * size,
+        fontSize: RIBBON_FONT_SIZE * size,
+        fontFamily: FONT_FAMILY,
+        sectionColor: template.sectionColor,
+        dryRun: env.measuring,
+      });
+      yPos = bottom + FIELD_FONT_SIZE * 1.35;
+      // Photo top lines up with the first field's text.
+      drawPhoto(bottom + FIELD_FONT_SIZE * 0.5);
+    } else {
+      ctx.fillStyle = template.sectionColor;
+      ctx.font = `bold ${SECTION_FONT_SIZE}px ${FONT_FAMILY}`;
+      ctx.textAlign = "left";
+      ctx.fillText(section.title, leftMargin, yPos, contentWidth);
+      yPos += SECTION_HEADER_SPACING;
+    }
+    // Fields are always left-aligned (the page title leaves "center" set).
     ctx.textAlign = "left";
-    ctx.fillText(section.title, leftMargin, yPos, contentWidth);
-    yPos += SECTION_HEADER_SPACING;
+    ctx.textBaseline = "alphabetic";
 
     ctx.font = `${FIELD_FONT_SIZE}px ${FONT_FAMILY}`;
 
     visibleFields.forEach((field) => {
-      const value = formData[field.id];
+      if (ribbonName && field === nameField) return;
+      const value = cleanValue(formData[field.id]);
       const startY = yPos;
       const labelText = (field.label || "").trim();
       const hasLabel = labelText.length > 0;
@@ -459,12 +609,16 @@ function drawContent(ctx: CanvasRenderingContext2D, env: DrawEnv, forcedContentS
       const availableWidth = contentWidth - (valueX - leftMargin);
       const textWidth = photoOverlap ? photoStartX - valueX - 10 * scale : availableWidth;
 
-      yPos = Math.max(yPos, drawText(ctx, String(value), valueX, startY, textWidth, TEXT_LINE_HEIGHT));
+      yPos = Math.max(yPos, drawText(ctx, value, valueX, startY, textWidth, TEXT_LINE_HEIGHT));
       yPos += FIELD_SPACING;
     });
 
     yPos += SECTION_BOTTOM_SPACING;
   });
 
-  return yPos;
+  // No section had content: still show the photo at its usual spot.
+  drawPhoto(contentStartY);
+
+  // In ribbon mode the photo starts lower, so count it in the height.
+  return ribbonMode && photoDrawn ? Math.max(yPos, photoBottom) : yPos;
 }
