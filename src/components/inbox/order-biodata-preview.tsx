@@ -199,11 +199,44 @@ export function OrderBiodataPreview({ paymentId, planType, expired, onSend }: Or
     [state],
   );
 
+  /**
+   * Asks the server (VPS renderer) for the finished image/PDF. Returns null
+   * when the browser should draw it instead: renderer not set up, 2-page
+   * biodata, or the VPS failed. The agent never gets a missing file because
+   * the server was down.
+   */
+  const fetchServerFile = useCallback(
+    async (format: "image" | "pdf"): Promise<File | null> => {
+      if (state.status !== "ready" || state.mode === "2page") return null;
+      try {
+        const res = await fetch("/api/orders/biodata/render", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ paymentId, format }),
+        });
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        if (blob.size === 0) return null;
+        return format === "image"
+          ? new File([blob], `biodata-${paymentId}.jpg`, { type: "image/jpeg" })
+          : new File([blob], `biodata-${paymentId}.pdf`, { type: "application/pdf" });
+      } catch {
+        return null;
+      }
+    },
+    [state, paymentId],
+  );
+
   /** Produces the file(s) for one format. Image is one JPEG per page; PDF and Word are one file. */
   const buildFiles = useCallback(
     async (format: OrderBiodataFormat): Promise<File[]> => {
       if (state.status !== "ready") throw new Error("Biodata not loaded.");
       const pages = pageCount(state.mode);
+
+      if (format === "image" || format === "pdf") {
+        const serverFile = await fetchServerFile(format);
+        if (serverFile) return [serverFile];
+      }
 
       if (format === "image") {
         const files: File[] = [];
@@ -248,7 +281,7 @@ export function OrderBiodataPreview({ paymentId, planType, expired, onSend }: Or
         }),
       ];
     },
-    [state, paymentId, renderExportPage],
+    [state, paymentId, renderExportPage, fetchServerFile],
   );
 
   const getFiles = useCallback(
