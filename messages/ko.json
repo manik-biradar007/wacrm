@@ -211,7 +211,7 @@
         "download": "다운로드",
         "send": "보내기",
         "sendAll": "모두 보내기",
-        "sendAllHint": "모든 형식을 고객에게 바로 보냅니다",
+        "sendAllHint": "이미지와 PDF를 고객에게 바로 보냅니다 (Word는 별도로 보냅니다)",
         "skippedFormats": "건너뜀: {formats}",
         "generateError": "{format} 파일을 만들 수 없습니다.",
         "imageTooLarge": "이미지가 너무 큽니다 — 최대 {max}MB.",

@@ -326,9 +326,10 @@ export function OrderBiodataPreview({ paymentId, planType, expired, onSend }: Or
   );
 
   /**
-   * Sends every format that generates and fits WhatsApp's limits. A format
-   * that fails (e.g. the Word service is down) is skipped with a warning
-   * instead of blocking the rest.
+   * Sends the image and PDF the plan includes. Word is left out on purpose —
+   * it is sent only through its own per-format Send button. A format that
+   * fails or exceeds WhatsApp's limits is skipped with a warning instead of
+   * blocking the rest.
    */
   const handleSendAll = useCallback(
     async (formats: OrderBiodataFormat[]) => {
@@ -337,7 +338,7 @@ export function OrderBiodataPreview({ paymentId, planType, expired, onSend }: Or
       try {
         const items: OrderSendItem[] = [];
         const skipped: string[] = [];
-        for (const format of formats) {
+        for (const format of formats.filter((f) => f !== "word")) {
           try {
             items.push(...(await getSendItems(format)));
           } catch {
