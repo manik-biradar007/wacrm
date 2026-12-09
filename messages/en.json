@@ -211,7 +211,7 @@
         "download": "Download",
         "send": "Send",
         "sendAll": "Send all",
-        "sendAllHint": "Send every format straight to the customer",
+        "sendAllHint": "Sends the image and PDF to the customer (Word is sent separately)",
         "skippedFormats": "Skipped: {formats}",
         "generateError": "Couldn't generate the {format} file.",
         "imageTooLarge": "Image is too large — max {max} MB.",
