@@ -512,6 +512,24 @@ async function sendListAndSuspend(
   return { outcome: "advanced", node_key: node.node_key };
 }
 
+/**
+ * Biodata Support Bot: once the order lookup found an active order and
+ * the bot has replied, the customer's question is answered, so clear the
+ * conversation's unread badge. Agents then only see threads that still
+ * need a human. Non-fatal: a failure here must not break the flow.
+ */
+async function markReadAfterOrderFound(
+  db: AdminClient,
+  run: FlowRunRow,
+): Promise<void> {
+  if (run.vars.lookup_status !== "active" || !run.conversation_id) return;
+  const { error } = await db
+    .from("conversations")
+    .update({ unread_count: 0 })
+    .eq("id", run.conversation_id);
+  if (error) console.error("[flows] mark read after order found failed:", error);
+}
+
 async function executeHandoff(
   db: AdminClient,
   run: FlowRunRow,
@@ -681,6 +699,7 @@ async function advanceFromNodeKey(
         await endRun(db, run.id, "failed", "send_text_failed");
         return { outcome: "completed" };
       }
+      await markReadAfterOrderFound(db, run);
       currentKey = cfg.next_node_key;
       continue;
     }
