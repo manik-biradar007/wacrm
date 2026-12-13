@@ -731,6 +731,9 @@ async function advanceFromNodeKey(
         await endRun(db, run.id, "failed", "send_media_failed");
         return { outcome: "completed" };
       }
+      // The order-found reply (image + Payment ID caption) is a send_media
+      // node, so the unread reset has to run here as well as after text.
+      await markReadAfterOrderFound(db, run);
       currentKey = cfg.next_node_key;
       continue;
     }
